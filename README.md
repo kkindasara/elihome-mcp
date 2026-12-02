@@ -23,13 +23,21 @@ You need [Claude Code](https://claude.com/claude-code) or Claude Desktop.
    cd elihome-mcp
    ```
 
-3. **Connect it to Claude Code** (run this inside the `elihome-mcp` folder):
+3. **Connect it to Claude Code** (run this inside the `elihome-mcp` folder).
+   Replace the two placeholders with your Storefront API token and your shop's
+   `myshopify.com` domain:
 
    ```sh
-   claude mcp add --scope user elihome -- uv run --directory "$PWD" server.py
+   claude mcp add --scope user elihome \
+     -e ELIHOME_STOREFRONT_TOKEN=<your-storefront-token> \
+     -e ELIHOME_SHOP_DOMAIN=<your-shop>.myshopify.com \
+     -- uv run --directory "$PWD" server.py
    ```
 
    Check it with `claude mcp list`; you should see `elihome … ✔ Connected`.
+
+Without the two variables the server still works, but it answers from the
+saved snapshot instead of live data (see [Where the data comes from](#where-the-data-comes-from)).
 
 ### Claude Desktop (optional)
 
@@ -41,7 +49,11 @@ Open *Settings → Developer → Edit Config* and add this to
   "mcpServers": {
     "elihome": {
       "command": "/full/path/to/uv",
-      "args": ["run", "--directory", "/full/path/to/elihome-mcp", "server.py"]
+      "args": ["run", "--directory", "/full/path/to/elihome-mcp", "server.py"],
+      "env": {
+        "ELIHOME_STOREFRONT_TOKEN": "<your-storefront-token>",
+        "ELIHOME_SHOP_DOMAIN": "<your-shop>.myshopify.com"
+      }
     }
   }
 }
@@ -60,13 +72,25 @@ Run `which uv` to find the full path to uv.
 
 ## Where the data comes from
 
-Each time the server starts, it loads the live catalogue from
-`https://www.elihome.com/products.json?limit=250`, so prices and stock are
-current. If that fails, it uses the saved snapshot
-`elihome-products-2026-12-01.json`, and every answer then warns that prices
-and stock may be out of date.
+Each time the server starts, it loads the live catalogue from Shopify's
+official [Storefront API](https://shopify.dev/docs/api/storefront), so prices
+(with their currency) and stock are current. It reads two environment variables:
 
-No API keys or passwords are needed: the link is public.
+| Variable | What it is |
+|---|---|
+| `ELIHOME_STOREFRONT_TOKEN` | A Storefront API access token for the shop |
+| `ELIHOME_SHOP_DOMAIN` | The shop's `myshopify.com` domain, e.g. `example.myshopify.com` |
+
+If the variables are not set, or the API cannot be reached, the server uses
+the saved snapshot `elihome-products-2026-12-01.json`. Every answer then warns
+that prices and stock may be out of date. The snapshot has no currency.
+
+The public `/products.json` link is no longer used: elihome.com sits behind a
+Cloudflare check that blocks scripted requests, so the official API is the supported way in.
+
+**Keep the token out of the repository.** Set it only through `claude mcp add -e`
+or the Claude Desktop config, both of which live outside this folder. Never
+put it in a file here.
 
 ## Export the audit as a CSV
 
@@ -84,7 +108,7 @@ result from 1 December 2026.
 |---|---|
 | `server.py` | The MCP server: the four tools, their descriptions and the "answer only from the data" rule |
 | `details.py` | Finds material, size, care, heat rating and country of origin in the description text, and quotes the sentence it found |
-| `catalogue.py` | Loads the product data: live link first, snapshot file as fallback |
+| `catalogue.py` | Loads the product data: Shopify Storefront API first, snapshot file as fallback |
 | `export_audit.py` | Saves the audit as a CSV |
 | `elihome-products-2026-12-01.json` | Snapshot of the catalogue, used as the fallback |
 | `audit-2026-12-01.csv` | Audit result from 1 December 2026 |
@@ -96,4 +120,3 @@ result from 1 December 2026.
   "Made in the USA"). A detail phrased in an unusual way can be reported as missing.
 - For sets and bundles, a sentence may describe only one item in the set. The
   tools return the exact quote so this can be checked.
-- The store data has prices but no currency.

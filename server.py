@@ -38,16 +38,19 @@ mcp = MCPServer(
         "Use these tools for any question about Elihome products. " + RULE + " "
         "Material, size, care, heat rating and country of origin are read from each "
         "product's description; the tools quote the exact sentence so you can cite it. "
-        "The data does not state a currency for prices."
+        "Prices are returned with their currency code (for example '19.99 USD'); always state the currency."
     ),
 )
 
 # Loaded once, when the server starts.
 PRODUCTS, SOURCE = load_catalogue()
 SOURCE_NOTE = (
-    "live data from elihome.com, loaded when the server started"
+    "live data from Shopify's Storefront API, loaded when the server started"
     if SOURCE == "live"
-    else "saved snapshot from 2026-12-01 (the live link failed); prices and stock may be out of date"
+    else (
+        "saved snapshot from 2026-12-01 (live data was not available); prices and stock "
+        "may be out of date, and the snapshot does not state a currency"
+    )
 )
 
 
@@ -57,12 +60,27 @@ def _prices(variants):
     return [float(v["price"]) for v in variants if v.get("price") not in (None, "")]
 
 
+def _currency(variants):
+    """The currency code of the prices, e.g. "USD". The snapshot file has none."""
+    codes = {v.get("currency") for v in variants if v.get("currency")}
+    return ", ".join(sorted(codes)) if codes else NOT_IN_DATA
+
+
+def _with_currency(amount, variant):
+    """"19.99" -> "19.99 USD" when the data gives a currency."""
+    return f"{amount} {variant['currency']}" if variant.get("currency") else amount
+
+
 def _price_text(variants):
     prices = _prices(variants)
     if not prices:
         return NOT_IN_DATA
     low, high = min(prices), max(prices)
-    return f"{low:.2f}" if low == high else f"{low:.2f} to {high:.2f} (depends on option)"
+    currency = _currency(variants)
+    unit = "" if currency == NOT_IN_DATA else f" {currency}"
+    if low == high:
+        return f"{low:.2f}{unit}"
+    return f"{low:.2f} to {high:.2f}{unit} (depends on option)"
 
 
 def _stock_text(variants):
@@ -83,6 +101,7 @@ def _summary(product, variants=None):
         "handle": product["handle"],
         "title": product["title"],
         "price": _price_text(variants),
+        "currency": _currency(variants),
         "stock": _stock_text(variants),
         "materials": materials_of(product) or NOT_IN_DATA,
         "dishwasher_safe": dishwasher_safe(product),
@@ -105,8 +124,10 @@ def _full(product):
     for v in variants:
         options.append({
             "option": "single option" if v.get("title") == "Default Title" else v.get("title"),
-            "price": v.get("price") or NOT_IN_DATA,
-            "compare_at_price": v.get("compare_at_price") or NOT_IN_DATA,
+            "price": _with_currency(v["price"], v) if v.get("price") else NOT_IN_DATA,
+            "compare_at_price": (
+                _with_currency(v["compare_at_price"], v) if v.get("compare_at_price") else NOT_IN_DATA
+            ),
             "in_stock": bool(v.get("available")),
             "sku": v.get("sku") or NOT_IN_DATA,
             "weight_grams": v.get("grams") or NOT_IN_DATA,
@@ -118,6 +139,7 @@ def _full(product):
         "product_type": product.get("product_type") or NOT_IN_DATA,
         "tags": product.get("tags") or NOT_IN_DATA,
         "price": _price_text(variants),
+        "currency": _currency(variants),
         "stock": _stock_text(variants),
         "options": options,
         "materials": materials_of(product) or NOT_IN_DATA,
@@ -193,7 +215,7 @@ def search_products(
 
     Args:
         keyword: Words that must all appear in the title, type, tags or description.
-        min_price: Lowest price to include.
+        min_price: Lowest price to include, in the store's currency.
         max_price: Highest price to include. A product matches if at least one of
             its options is in the price range.
         material: e.g. "silicone", "wood fiber", "stainless steel", "rubber".
