@@ -97,7 +97,7 @@ def _detail_view(detail):
     return {"found": detail["status"], "quotes": detail["quotes"]}
 
 
-def _full(product, include_description=True):
+def _full(product):
     """Complete view of a product, used by get_product and compare_products."""
     details = read_details(product)
     variants = product.get("variants") or []
@@ -128,9 +128,8 @@ def _full(product, include_description=True):
         "care": _detail_view(details["care"]),
         "heat_rating_evidence": _detail_view(details["heat_rating"]),
         "country_of_origin": _detail_view(details["country_of_origin"]),
+        "full_description": html_to_text(product.get("body_html")) or NOT_IN_DATA,
     }
-    if include_description:
-        view["full_description"] = html_to_text(product.get("body_html")) or NOT_IN_DATA
     return view
 
 
@@ -289,7 +288,8 @@ def get_product(product: str) -> dict:
 @mcp.tool()
 def compare_products(products: list[str]) -> dict:
     """Compare 2 to 4 Elihome products side by side: price, stock, options,
-    material, size, care, dishwasher-safe, heat rating and country of origin.
+    material, size, care, dishwasher-safe, heat rating, country of origin and
+    the full description text of each product.
 
     Use this when the user asks for the difference between products or which
     of several to choose.
@@ -297,9 +297,12 @@ def compare_products(products: list[str]) -> dict:
     Args:
         products: 2 to 4 product handles, exact titles, or words from titles.
 
-    Compare only what the result contains. Where a product shows "not in the
-    data" for a detail, say so in the comparison rather than assuming it is the
-    same as the other product.
+    Compare only what the result contains. Some details have no field of their
+    own (for example warranty, certifications or special features): before
+    answering "not in the data" for any detail, check each product's
+    full_description. Only if it is not there either is it not in the data.
+    Where one product states a detail and another does not, say so rather than
+    assuming they are the same.
     """
     if not 2 <= len(products) <= 4:
         return {"error": f"compare_products needs 2 to 4 products; got {len(products)}."}
@@ -309,7 +312,7 @@ def compare_products(products: list[str]) -> dict:
         if problem:
             problems.append(problem)
         else:
-            compared.append(_full(found, include_description=False))
+            compared.append(_full(found))
     if problems:
         return {"error": "Some products could not be identified; nothing was compared.", "problems": problems}
 
@@ -322,7 +325,10 @@ def compare_products(products: list[str]) -> dict:
         "data_source": SOURCE_NOTE,
         "rule": RULE,
         "fields_that_differ": differences,
-        "note": "Size and country of origin are given as quotes; read them to compare.",
+        "note": (
+            "Size and country of origin are given as quotes; read them to compare. "
+            "Details without their own field, such as warranty, are in full_description."
+        ),
         "products": compared,
     }
 
